@@ -7,7 +7,7 @@ Start: uvicorn api:app --host 0.0.0.0 --port 8125 --reload
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
-from db import get_db, DB_PATH
+from db import get_db, init_db, DB_PATH
 from datetime import date as _date
 import os
 
@@ -16,6 +16,11 @@ app = FastAPI(
     description="Search and explore how Reform UK and Restore Britain MPs have voted, with plain-English AI analysis.",
     version="1.1.0",
 )
+
+
+@app.on_event("startup")
+def on_startup():
+    init_db()
 
 
 def _rows(rows) -> list[dict]:
@@ -88,10 +93,10 @@ def index():
         mps        = conn.execute("SELECT COUNT(*) FROM mps").fetchone()[0]
         divisions  = conn.execute("SELECT COUNT(*) FROM divisions").fetchone()[0]
         votes      = conn.execute("SELECT COUNT(*) FROM mp_votes").fetchone()[0]
-        analysed   = conn.execute("SELECT COUNT(*) FROM divisions WHERE analyzed=1").fetchone()[0]
-        bills      = conn.execute("SELECT COUNT(*) FROM bills").fetchone()[0]
+        analysed     = conn.execute("SELECT COUNT(*) FROM divisions WHERE analyzed=1").fetchone()[0]
+        bills        = conn.execute("SELECT COUNT(*) FROM bills").fetchone()[0]
+        last_updated = conn.execute("SELECT MAX(date) FROM divisions").fetchone()[0] or "—"
 
-    last_updated = conn.execute("SELECT MAX(date) FROM divisions").fetchone()[0] or "—"
     pct = round(analysed / divisions * 100) if divisions else 0
     return HTMLResponse(f"""<!DOCTYPE html>
 <html lang="en">
