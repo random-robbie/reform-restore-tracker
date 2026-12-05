@@ -91,72 +91,73 @@ def index():
         analysed   = conn.execute("SELECT COUNT(*) FROM divisions WHERE analyzed=1").fetchone()[0]
         bills      = conn.execute("SELECT COUNT(*) FROM bills").fetchone()[0]
 
+    last_updated = conn.execute("SELECT MAX(date) FROM divisions").fetchone()[0] or "—"
     pct = round(analysed / divisions * 100) if divisions else 0
     return HTMLResponse(f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Reform UK Voting Record API</title>
+  <title>Reform UK &amp; Restore Britain — Voting Tracker</title>
   <style>
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f1117; color: #e2e8f0; min-height: 100vh; }}
     a {{ color: #60a5fa; text-decoration: none; }}
     a:hover {{ text-decoration: underline; }}
 
-    header {{ background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
-              padding: 2.5rem 2rem; border-bottom: 1px solid #4338ca; }}
-    header h1 {{ font-size: 1.9rem; font-weight: 700; color: #fff; }}
-    header p  {{ margin-top: .5rem; color: #a5b4fc; font-size: 1rem; max-width: 620px; }}
+    header {{ background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); padding: 2.5rem 1.5rem; border-bottom: 1px solid #4338ca; }}
+    .header-inner {{ max-width: 900px; margin: 0 auto; }}
+    header h1 {{ font-size: clamp(1.3rem, 4vw, 1.9rem); font-weight: 700; color: #fff; line-height: 1.25; }}
+    header p {{ margin-top: .6rem; color: #a5b4fc; font-size: clamp(.9rem, 2.5vw, 1rem); max-width: 580px; line-height: 1.6; }}
 
-    .badge {{ display: inline-block; padding: .2rem .65rem; border-radius: 9999px;
-              font-size: .72rem; font-weight: 600; margin-left: .4rem; vertical-align: middle; }}
-    .badge-blue   {{ background: #1e40af; color: #bfdbfe; }}
-    .badge-green  {{ background: #166534; color: #bbf7d0; }}
-    .badge-purple {{ background: #5b21b6; color: #ddd6fe; }}
+    .stats {{ display: flex; flex-wrap: wrap; gap: .75rem; padding: 1.25rem 1.5rem; background: #161b27; border-bottom: 1px solid #1e293b; }}
+    .stat {{ background: #1e293b; border-radius: .5rem; padding: .75rem 1.1rem; flex: 1; min-width: 100px; text-align: center; }}
+    .stat-num {{ font-size: 1.55rem; font-weight: 700; color: #60a5fa; line-height: 1; }}
+    .stat-lbl {{ font-size: .68rem; color: #94a3b8; margin-top: .3rem; text-transform: uppercase; letter-spacing: .05em; }}
 
-    .stats {{ display: flex; flex-wrap: wrap; gap: 1rem; padding: 1.5rem 2rem;
-              background: #161b27; border-bottom: 1px solid #1e293b; }}
-    .stat {{ background: #1e293b; border-radius: .5rem; padding: .9rem 1.4rem; flex: 1; min-width: 120px; }}
-    .stat-num {{ font-size: 1.7rem; font-weight: 700; color: #60a5fa; }}
-    .stat-lbl {{ font-size: .75rem; color: #94a3b8; margin-top: .2rem; text-transform: uppercase; letter-spacing: .05em; }}
+    main {{ max-width: 900px; margin: 0 auto; padding: 2rem 1.5rem; }}
 
-    main {{ max-width: 960px; margin: 0 auto; padding: 2rem; }}
+    .hero {{ text-align: center; padding: 1.75rem 0 2.5rem; }}
+    .hero p {{ color: #94a3b8; font-size: 1rem; max-width: 520px; margin: 0 auto 1.75rem; line-height: 1.65; }}
 
-    .cta {{ display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 2rem; }}
-    .btn {{ display: inline-flex; align-items: center; gap: .4rem; padding: .65rem 1.3rem;
-            border-radius: .4rem; font-size: .9rem; font-weight: 600; cursor: pointer; }}
+    .cta {{ display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }}
+    .btn {{ display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+            padding: .9rem 2.2rem; border-radius: .5rem; font-size: 1.05rem; font-weight: 600;
+            cursor: pointer; min-width: 190px; transition: background .15s; }}
     .btn-primary {{ background: #4f46e5; color: #fff; }}
     .btn-primary:hover {{ background: #4338ca; text-decoration: none; }}
-    .btn-secondary {{ background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }}
-    .btn-secondary:hover {{ background: #273449; text-decoration: none; }}
+    .btn-api {{ background: #1e293b; color: #e2e8f0; border: 1px solid #334155; }}
+    .btn-api:hover {{ background: #273449; text-decoration: none; }}
 
-    h2 {{ font-size: 1.1rem; font-weight: 600; color: #94a3b8; text-transform: uppercase;
-          letter-spacing: .08em; margin: 2rem 0 .8rem; }}
+    @media (max-width: 480px) {{
+      .btn {{ width: 100%; min-width: unset; }}
+      .cta {{ flex-direction: column; align-items: stretch; }}
+    }}
 
-    .endpoints {{ display: flex; flex-direction: column; gap: .5rem; }}
-    .ep {{ background: #1e293b; border: 1px solid #334155; border-radius: .5rem;
-           padding: .75rem 1rem; display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }}
-    .ep:hover {{ border-color: #4f46e5; }}
-    .method {{ font-size: .72rem; font-weight: 700; padding: .15rem .5rem; border-radius: .25rem;
-               font-family: monospace; white-space: nowrap; }}
-    .get  {{ background: #1e3a5f; color: #7dd3fc; }}
-    .post {{ background: #1a3328; color: #6ee7b7; }}
-    .path {{ font-family: monospace; font-size: .88rem; color: #c4b5fd; flex-shrink: 0; }}
-    .desc {{ font-size: .85rem; color: #94a3b8; flex: 1; }}
+    h2 {{ font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: #475569; margin: 2rem 0 .75rem; }}
 
-    .group-label {{ font-size: .7rem; font-weight: 700; text-transform: uppercase;
-                    letter-spacing: .1em; color: #475569; margin-top: 1.2rem; margin-bottom: .3rem; }}
+    .features {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }}
+    .card {{ background: #1e293b; border: 1px solid #334155; border-radius: .6rem; padding: 1.25rem;
+             text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: .45rem;
+             transition: border-color .15s; }}
+    .card:hover {{ border-color: #4f46e5; text-decoration: none; }}
+    .card-icon {{ font-size: 1.4rem; }}
+    .card-title {{ font-size: .95rem; font-weight: 600; color: #e2e8f0; }}
+    .card-desc {{ font-size: .82rem; color: #94a3b8; line-height: 1.55; }}
 
-    footer {{ text-align: center; padding: 2rem; color: #475569; font-size: .8rem;
-              border-top: 1px solid #1e293b; margin-top: 3rem; }}
+    footer {{ text-align: center; padding: 2rem 1.5rem; color: #475569; font-size: .8rem;
+              border-top: 1px solid #1e293b; margin-top: 3rem; line-height: 2; }}
+    footer a {{ color: #64748b; }}
+    footer a:hover {{ color: #94a3b8; text-decoration: underline; }}
   </style>
 </head>
 <body>
 
 <header>
-  <h1>Reform UK &amp; Restore Britain — Voting Record API</h1>
-  <p>Track every parliamentary vote by Reform UK and Restore Britain MPs, with AI-generated plain-English explanations and working class / business impact analysis.</p>
+  <div class="header-inner">
+    <h1>Reform UK &amp; Restore Britain — Voting Tracker</h1>
+    <p>Every parliamentary vote cast by Reform UK and Restore Britain MPs, with AI plain-English explanations and impact analysis for working people, business, and families.</p>
+  </div>
 </header>
 
 <div class="stats">
@@ -164,64 +165,50 @@ def index():
   <div class="stat"><div class="stat-num">{divisions:,}</div><div class="stat-lbl">Divisions</div></div>
   <div class="stat"><div class="stat-num">{votes:,}</div><div class="stat-lbl">Vote records</div></div>
   <div class="stat"><div class="stat-num">{bills}</div><div class="stat-lbl">Bills linked</div></div>
-  <div class="stat"><div class="stat-num">{analysed:,}<span style="font-size:1rem;color:#94a3b8"> / {pct}%</span></div><div class="stat-lbl">AI analysed</div></div>
+  <div class="stat"><div class="stat-num">{analysed:,}<span style="font-size:.85rem;color:#94a3b8;font-weight:400"> ({pct}%)</span></div><div class="stat-lbl">AI analysed</div></div>
+  <div class="stat"><div class="stat-num" style="font-size:1.1rem">{last_updated}</div><div class="stat-lbl">Last updated</div></div>
 </div>
 
 <main>
-  <div class="cta">
-    <a class="btn btn-primary" href="/docs">📖 Swagger UI</a>
-    <a class="btn btn-secondary" href="/redoc">ReDoc</a>
-    <a class="btn btn-secondary" href="/api/stats">Live stats JSON</a>
-    <a class="btn btn-secondary" href="/api/divisions/latest">Latest votes</a>
+  <div class="hero">
+    <p>See how your representatives voted, what they were voting on, and what it means for ordinary people — all in plain English.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="/votes">🗳️ Browse Votes</a>
+      <a class="btn btn-api" href="/docs">⚙️ API Reference</a>
+    </div>
   </div>
 
-  <h2>MPs</h2>
-  <div class="endpoints">
-    <div class="ep"><span class="method get"><a class="path" href="/api/mps/stats">/api/mps/stats</a></span><span class="desc">Per-MP scoreboard — opportunities vs votes cast, and how often each MP's vote sided with the AI impact verdict (helped vs hurt people)</span></div>
-    <div class="ep"><span class="method get"><a class="path" href="/mps">/mps</a></span><span class="desc">MP scoreboard UI — sort by participation, helped or hurt counts</span></div>
-    <div class="ep"><span class="method get"><a class="path" href="/api/mps">/api/mps</a></span><span class="desc">List all tracked MPs with vote totals. Filter with <code>?party=Reform UK</code></span></div>
-    <div class="ep"><span class="method get">GET</span><span class="path">/api/mps/{{id}}</span><span class="desc">Single MP profile with aye/no summary</span></div>
-    <div class="ep"><span class="method get">GET</span><span class="path">/api/mps/{{id}}/recent</span><span class="desc">Most recent votes for one MP <span class="badge badge-blue">?limit=10</span></span></div>
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/mps/all/recent">/api/mps/all/recent</a><span class="desc">Latest N votes for every MP in one response</span></div>
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/mps/activity">/api/mps/activity</a><span class="desc">Last vote date and time since last vote for every tracked MP, sorted by most recent</span></div>
-    <div class="ep"><span class="method get">GET</span><span class="path">/api/mps/{{id}}/votes</span><span class="desc">Full vote history with filters: <code>?voted=aye|no|abstain</code> <code>?working_class_impact=hurts</code> <code>?q=search</code></span></div>
-  </div>
-
-  <h2>Divisions (Votes)</h2>
-  <div class="endpoints">
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/divisions/latest">/api/divisions/latest</a><span class="desc">Most recent divisions with each MP's vote and linked bill <span class="badge badge-blue">?limit=20</span></span></div>
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/divisions">/api/divisions</a><span class="desc">Paginated list. Filter by <code>?q=</code> <code>?from_date=</code> <code>?working_class_impact=</code> <code>?bill_id=</code></span></div>
-    <div class="ep"><span class="method get">GET</span><span class="path">/api/divisions/{{id}}</span><span class="desc">Full division detail: AI analysis, MP votes, linked bill</span></div>
-    <div class="ep"><span class="method post">POST</span><span class="path">/api/divisions/{{id}}/analyse</span><span class="desc">Re-run AI analysis on a single division using the local LLM</span></div>
-  </div>
-
-  <h2>Bills</h2>
-  <div class="endpoints">
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/bills">/api/bills</a><span class="desc">All bills voted on by tracked MPs. Filter with <code>?q=</code> <code>?is_act=true</code></span></div>
-    <div class="ep"><span class="method get">GET</span><span class="path">/api/bills/{{id}}</span><span class="desc">Bill detail with every linked division and MP votes</span></div>
-    <div class="ep"><span class="method post">POST</span><span class="path">/api/bills/sync</span><span class="desc">Re-sync bill data from the Parliament Bills API</span></div>
-  </div>
-
-  <h2>Sentiment &amp; Impact</h2>
-  <div class="endpoints">
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/sentiment/overview">/api/sentiment/overview</a><span class="desc">Cross-impact summary — most harmful and most beneficial divisions for working class and business</span></div>
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/sentiment/working-class?impact=hurts">/api/sentiment/working-class</a><span class="desc">Divisions filtered by working class impact <span class="badge badge-purple">?impact=helps|hurts|neutral|mixed</span></span></div>
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/sentiment/business?impact=helps">/api/sentiment/business</a><span class="desc">Divisions filtered by business impact <span class="badge badge-purple">?impact=helps|hurts|neutral|mixed</span></span></div>
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/sentiment/women-children?impact=hurts">/api/sentiment/women-children</a><span class="desc">Divisions filtered by women &amp; children impact <span class="badge badge-purple">?impact=helps|hurts|neutral|mixed</span></span></div>
-  </div>
-
-  <h2>Search &amp; Stats</h2>
-  <div class="endpoints">
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/search?q=NHS">/api/search</a><span class="desc">Full-text search across division titles, AI explanations, bills. Returns divisions + bills</span></div>
-    <div class="ep"><span class="method get">GET</span><a class="path" href="/api/stats">/api/stats</a><span class="desc">Totals, party breakdown, impact breakdowns, most-voted divisions</span></div>
+  <h2>Explore</h2>
+  <div class="features">
+    <a class="card" href="/votes">
+      <span class="card-icon">🗳️</span>
+      <span class="card-title">Votes Browser</span>
+      <span class="card-desc">Search and filter every division. See how MPs voted, read the AI explanation, and filter by impact on working people or business.</span>
+    </a>
+    <a class="card" href="/mps">
+      <span class="card-icon">🏛️</span>
+      <span class="card-title">MP Scoreboard</span>
+      <span class="card-desc">How active is each MP? Sort by participation rate and see whose votes helped or hurt working people most.</span>
+    </a>
+    <a class="card" href="/api/sentiment/overview">
+      <span class="card-icon">📊</span>
+      <span class="card-title">Impact Overview</span>
+      <span class="card-desc">AI-scored summary of how these MPs' votes affect working class, business, and families. Most helpful and most harmful votes.</span>
+    </a>
+    <a class="card" href="/api/divisions/latest">
+      <span class="card-icon">🕐</span>
+      <span class="card-title">Latest Divisions</span>
+      <span class="card-desc">The most recent parliamentary divisions with full MP vote breakdowns and AI analysis.</span>
+    </a>
   </div>
 </main>
 
 <footer>
-  Data sourced from the UK Parliament Commons Votes API and Parliament Bills API &bull;
-  AI analysis by MiniMax M2.7 running locally &bull;
+  Data: UK Parliament Commons Votes &amp; Bills APIs &bull;
+  AI analysis by local LLM &bull;
   <a href="/docs">Swagger UI</a> &bull;
-  <a href="/votes">Votes Browser</a>
+  <a href="/redoc">ReDoc</a> &bull;
+  <a href="/api/stats">Stats JSON</a>
 </footer>
 
 </body>
@@ -275,7 +262,10 @@ def votes_browser():
     .search-wrap input:focus { border-color: var(--accent); }
     .search-wrap .ico { position: absolute; left: .7rem; top: 50%; transform: translateY(-50%);
                         color: var(--muted); font-size: .9rem; pointer-events: none; }
-    .filters { display: flex; flex-wrap: wrap; gap: .4rem; }
+    .filters { display: flex; flex-wrap: nowrap; gap: .4rem; overflow-x: auto;
+               -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: .1rem; }
+    .filters::-webkit-scrollbar { display: none; }
+    .filter-label { flex-shrink: 0; font-size:.75rem; color:var(--muted); align-self:center; white-space: nowrap; }
     .chip { padding: .35rem .8rem; border-radius: 9999px; border: 1px solid var(--border);
             background: var(--surface); color: var(--muted); font-size: .78rem; font-weight: 500; transition: all .15s; }
     .chip:hover { border-color: var(--accent); color: var(--text); }
@@ -372,7 +362,43 @@ def votes_browser():
     @keyframes spin { to { transform: rotate(360deg); } }
     .empty { text-align: center; padding: 3rem; color: var(--muted); }
 
-    .impact-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+    .impact-chips { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+    .ic { display: inline-flex; align-items: center; gap: .2rem; padding: .1rem .42rem;
+          border-radius: 9999px; font-size: .67rem; font-weight: 600; white-space: nowrap; }
+    .ic-helps  { background: #14532d; color: #86efac; }
+    .ic-hurts  { background: #450a0a; color: #fca5a5; }
+    .ic-mixed  { background: #451a03; color: #fde68a; }
+    .ic-neutral { background: #1e293b; color: var(--muted); }
+
+    .card-summary { font-size: .82rem; color: #94a3b8; margin-top: .35rem; line-height: 1.45;
+                    font-style: italic; }
+
+    .motivation-box { background: #1e1b4b; border: 1px solid #4338ca; border-radius: .4rem;
+                      padding: .7rem .9rem; margin: .9rem 0; }
+    .motivation-box h4 { font-size: .68rem; text-transform: uppercase; letter-spacing: .07em;
+                         color: #818cf8; margin-bottom: .3rem; }
+    .motivation-box p  { font-size: .86rem; color: #c7d2fe; line-height: 1.55; }
+
+    .concrete-box { background: #0f2b1f; border: 1px solid #166534; border-radius: .4rem;
+                    padding: .7rem .9rem; margin: .9rem 0; }
+    .concrete-box h4 { font-size: .68rem; text-transform: uppercase; letter-spacing: .07em;
+                       color: #4ade80; margin-bottom: .3rem; }
+    .concrete-box p  { font-size: .86rem; color: #bbf7d0; line-height: 1.55; }
+
+    .rebel-badge { font-size: .62rem; padding: .08rem .3rem; background: #450a0a; color: #fca5a5;
+                   border-radius: .2rem; margin-left: .2rem; vertical-align: middle; }
+    .interest-flag { font-size: .68rem; padding: .08rem .3rem; background: #3d2600; color: #fde68a;
+                     border-radius: .2rem; margin-left: .2rem; vertical-align: middle; cursor: help; }
+
+    .bloc-summary { font-size: .78rem; color: var(--muted); margin-bottom: .6rem;
+                    padding: .3rem .5rem; background: var(--card); border-radius: .3rem; }
+
+    @media (max-width: 600px) {{
+      .controls {{ flex-direction: column; align-items: stretch; gap: .5rem; }}
+      .search-wrap {{ width: 100%; }}
+      .filters {{ width: 100%; }}
+      .sort-select {{ width: 100%; }}
+    }}
   </style>
 </head>
 <body>
@@ -393,7 +419,7 @@ def votes_browser():
   </div>
 
   <div class="filters">
-    <span style="font-size:.75rem;color:var(--muted);align-self:center">Working class:</span>
+    <span class="filter-label">Working class:</span>
     <button class="chip active" data-wc="">All</button>
     <button class="chip" data-wc="helps">✅ Helps</button>
     <button class="chip" data-wc="hurts">❌ Hurts</button>
@@ -402,7 +428,7 @@ def votes_browser():
   </div>
 
   <div class="filters">
-    <span style="font-size:.75rem;color:var(--muted);align-self:center">Business:</span>
+    <span class="filter-label">Business:</span>
     <button class="chip active" data-biz="">All</button>
     <button class="chip" data-biz="helps">✅ Helps</button>
     <button class="chip" data-biz="hurts">❌ Hurts</button>
@@ -411,7 +437,7 @@ def votes_browser():
   </div>
 
   <div class="filters">
-    <span style="font-size:.75rem;color:var(--muted);align-self:center">Women &amp; children:</span>
+    <span class="filter-label">Women &amp; children:</span>
     <button class="chip active" data-wch="">All</button>
     <button class="chip" data-wch="helps">✅ Protects</button>
     <button class="chip" data-wch="hurts">❌ Harms</button>
@@ -467,13 +493,127 @@ async function load() {
 }
 
 // ── Card rendering ───────────────────────────────────────────────────────────
-function impactClass(v) {
-  return v ? 'impact-' + v : 'impact-neutral';
-}
-function impactLabel(v) {
-  return { helps:'Helps ✅', hurts:'Hurts ❌', mixed:'Mixed ⚠️', neutral:'Neutral ➖' }[v] || '—';
-}
+function impactClass(v) { return v ? 'impact-' + v : 'impact-neutral'; }
+function impactLabel(v) { return { helps:'Helps ✅', hurts:'Hurts ❌', mixed:'Mixed ⚠️', neutral:'Neutral ➖' }[v] || '—'; }
 function passed(d) { return d.aye_count > d.no_count; }
+
+function impactChips(d) {
+  if (!d.analyzed) return '';
+  const domains = [
+    ['working_class_impact', '👷', 'Working class'],
+    ['business_impact',      '🏢', 'Business'],
+    ['women_children_impact','👨‍👩‍👧', 'Women & children'],
+  ];
+  return domains
+    .filter(([k]) => d[k] && d[k] !== 'neutral')
+    .map(([k, icon, label]) =>
+      `<span class="ic ic-${d[k]}" title="${label}: ${d[k]}">${icon} ${d[k]}</span>`)
+    .join('');
+}
+
+function renderImpactBox(label, impact, reason) {
+  return `<div class="impact-box">
+    <h4>${label}</h4>
+    <div class="impact-val ${impactClass(impact)}">${impactLabel(impact)}</div>
+    <div class="impact-reason">${esc(reason || '')}</div>
+  </div>`;
+}
+
+function renderBody(d) {
+  if (!d.analyzed) return '<p class="not-analysed">AI analysis pending for this division.</p>';
+
+  // Rebellion detector
+  const votes = d.mp_votes || [];
+  const ayeVotes = votes.filter(v => v.voted_aye).length;
+  const noVotes  = votes.filter(v => v.voted_no).length;
+  const partyLine = ayeVotes > noVotes ? 'aye' : noVotes > ayeVotes ? 'no' : null;
+
+  // Interest flags index: member_id -> flag info
+  const flagsMap = {};
+  for (const f of (d.interest_flags || [])) flagsMap[f.member_id] = f;
+
+  const sides = d.impact_sides || {};
+  const relevant = ['working_class_impact','business_impact','women_children_impact'].filter(k => sides[k]);
+
+  const mpTags = votes.map(v => {
+    const voteLabel = v.voted_aye ? 'Aye' : v.voted_no ? 'No' : 'Abstain';
+    const cls = v.voted_aye ? 'mp-aye' : v.voted_no ? 'mp-no' : 'mp-abs';
+    const profileUrl = v.parliament_url || `https://members.parliament.uk/member/${v.member_id}`;
+    const votingUrl  = v.parliament_votes_url || `https://members.parliament.uk/member/${v.member_id}/voting`;
+
+    // Rebellion: voted against party bloc majority?
+    const voted = v.voted_aye ? 'aye' : v.voted_no ? 'no' : null;
+    const isRebel = voted && partyLine && voted !== partyLine;
+    const rebelTag = isRebel ? `<span class="rebel-badge" title="Voted against party majority on this division">⚡ Rebel</span>` : '';
+
+    // Financial interest flag
+    const flag = flagsMap[v.member_id];
+    const interestTag = flag
+      ? `<span class="interest-flag" title="Declared interest may be relevant — ${esc(flag.category)}: ${esc(flag.match_reason)}">💰 Interest</span>`
+      : '';
+
+    // Verdict: did this vote help or hurt people?
+    let verdict = '';
+    if (relevant.length && voted) {
+      const opposite = voted === 'aye' ? 'no' : 'aye';
+      const helpedCount = relevant.filter(k => sides[k] === voted).length;
+      const hurtCount   = relevant.filter(k => sides[k] === opposite).length;
+      if (helpedCount > hurtCount && helpedCount > 0)
+        verdict = '<span class="verdict verdict-help" title="Voted to help people (per AI impact)">👍</span>';
+      else if (hurtCount > helpedCount && hurtCount > 0)
+        verdict = '<span class="verdict verdict-hurt" title="Voted to hurt people (per AI impact)">👎</span>';
+      else if (helpedCount === hurtCount && helpedCount > 0)
+        verdict = '<span class="verdict" title="Split verdict">⚖️</span>';
+    }
+
+    return `<span class="mp-tag ${cls}" title="${esc(v.constituency || '')}">
+      <a href="${profileUrl}" target="_blank" rel="noopener" title="MP profile">${esc(v.name)}</a>
+      ${voteLabel}${rebelTag}${interestTag}${verdict}
+      <a href="${votingUrl}" target="_blank" rel="noopener" title="Full voting record" style="opacity:.7;font-size:.7rem">⧉</a>
+    </span>`;
+  }).join('');
+
+  const blocSummary = partyLine
+    ? `<div class="bloc-summary">Reform/Restore bloc: <strong>${ayeVotes} Aye</strong> · <strong>${noVotes} No</strong> — party line was <strong>${partyLine.toUpperCase()}</strong></div>`
+    : `<div class="bloc-summary">Reform/Restore bloc: <strong>${ayeVotes} Aye</strong> · <strong>${noVotes} No</strong></div>`;
+
+  const motivationBox = d.party_motivation ? `
+    <div class="motivation-box">
+      <h4>Why Reform voted this way</h4>
+      <p>${esc(d.party_motivation)}</p>
+    </div>` : '';
+
+  const concreteBox = d.concrete_effect ? `
+    <div class="concrete-box">
+      <h4>In practice, this means</h4>
+      <p>${esc(d.concrete_effect)}</p>
+    </div>` : '';
+
+  const billLink = (d.bill && d.bill.parliament_url)
+    ? `<a class="ext-link" href="${d.bill.parliament_url}" target="_blank" rel="noopener">📋 View bill ↗</a>`
+    : (d.bill_url ? `<a class="ext-link" href="${d.bill_url}" target="_blank" rel="noopener">📋 View bill ↗</a>` : '');
+
+  return `
+    <p class="explanation">${esc(d.plain_explanation || '')}</p>
+    ${motivationBox}
+    ${concreteBox}
+    <div class="impact-grid">
+      ${renderImpactBox('Working class', d.working_class_impact, d.working_class_reason)}
+      ${renderImpactBox('Business', d.business_impact, d.business_reason)}
+      ${renderImpactBox('Women &amp; children', d.women_children_impact, d.women_children_reason)}
+    </div>
+    ${d.public_impact ? `<div class="public-impact"><h4>Public impact</h4>${esc(d.public_impact)}</div>` : ''}
+    ${d.impact_summary ? `<div class="summary-pill">💡 ${esc(d.impact_summary)}</div>` : ''}
+    <div class="ext-links">
+      <a class="ext-link" href="https://votes.parliament.uk/Votes/Commons/Division/${d.division_id}" target="_blank" rel="noopener">🗳️ Full vote record ↗</a>
+      ${billLink}
+    </div>
+    <div class="mp-votes">
+      <h4>Reform / Restore MPs voted</h4>
+      ${blocSummary}
+      <div class="mp-list">${mpTags || '<span style="color:var(--muted);font-size:.8rem">No tracked MP voted on this</span>'}</div>
+    </div>`;
+}
 
 function renderCards(divs) {
   if (!divs.length) {
@@ -492,57 +632,26 @@ function renderCards(divs) {
            📄 ${esc(d.bill_short_title)} ↗
          </a>` : '';
 
-    let body = '';
-    if (d.analyzed) {
-      body = `
-        <div class="card-body" id="body-${d.division_id}">
-          <p class="explanation">${esc(d.plain_explanation || '')}</p>
-          <div class="impact-grid">
-            <div class="impact-box">
-              <h4>Working class impact</h4>
-              <div class="impact-val ${impactClass(d.working_class_impact)}">${impactLabel(d.working_class_impact)}</div>
-              <div class="impact-reason">${esc(d.working_class_reason || '')}</div>
-            </div>
-            <div class="impact-box">
-              <h4>Business impact</h4>
-              <div class="impact-val ${impactClass(d.business_impact)}">${impactLabel(d.business_impact)}</div>
-              <div class="impact-reason">${esc(d.business_reason || '')}</div>
-            </div>
-            <div class="impact-box">
-              <h4>Women &amp; children</h4>
-              <div class="impact-val ${impactClass(d.women_children_impact)}">${impactLabel(d.women_children_impact)}</div>
-              <div class="impact-reason">${esc(d.women_children_reason || '')}</div>
-            </div>
-          </div>
-          ${d.public_impact ? `
-          <div class="public-impact">
-            <h4>Public impact</h4>
-            ${esc(d.public_impact)}
-          </div>` : ''}
-          ${d.impact_summary ? `<div class="summary-pill">💡 ${esc(d.impact_summary)}</div>` : ''}
-          <div class="ext-links">
-            <a class="ext-link" href="https://votes.parliament.uk/Votes/Commons/Division/${d.division_id}" target="_blank" rel="noopener">🗳️ Full vote record ↗</a>
-            ${d.bill_url ? `<a class="ext-link" href="${d.bill_url}" target="_blank" rel="noopener">📋 View bill on Parliament ↗</a>` : ''}
-          </div>
-          <div class="mp-votes"><h4>Reform / Restore MPs voted</h4><div class="mp-list"></div></div>
-        </div>`;
-    } else {
-      body = `<div class="card-body" id="body-${d.division_id}">
-        <p class="not-analysed">AI analysis pending for this division.</p>
-      </div>`;
-    }
+    const chips = impactChips(d);
+
+    // Skeleton body — full content loads lazily via /api/divisions/{id}
+    const body = `<div class="card-body" id="body-${d.division_id}">
+      <div class="loading"><span class="spinner"></span>Loading analysis…</div>
+    </div>`;
 
     return `
     <div class="card" id="card-${d.division_id}">
       <div class="card-header" onclick="toggle(${d.division_id})">
-        <div style="flex:1">
+        <div style="flex:1;min-width:0">
           <div class="card-meta">
             <span class="date-badge">${d.date || ''}</span>
             <span class="result-badge ${result ? 'passed' : 'failed'}">${result ? 'PASSED' : 'FAILED'}</span>
             ${billTag}
-            ${d.analyzed ? '<span class="bill-tag" style="background:#1e3a1e;color:#86efac">✓ AI analysed</span>' : ''}
+            ${d.analyzed ? '<span class="bill-tag" style="background:#1e3a1e;color:#86efac">✓ AI</span>' : ''}
           </div>
           <div class="card-title">${esc(d.title)}</div>
+          ${chips ? `<div class="impact-chips">${chips}</div>` : ''}
+          ${d.analyzed && d.impact_summary ? `<div class="card-summary">${esc(d.impact_summary)}</div>` : ''}
         </div>
         <div class="vote-bar-wrap">
           <div class="vote-counts">
@@ -562,48 +671,14 @@ async function toggle(id) {
   if (!body) return;
   const opening = !body.classList.contains('open');
   body.classList.toggle('open');
-  // Lazy-load MP votes on first open
   if (opening && !body.dataset.loaded) {
     body.dataset.loaded = '1';
-    const mpList = body.querySelector('.mp-list');
-    if (mpList && mpList.innerHTML.trim() === '') {
-      try {
-        const r = await fetch('/api/divisions/' + id);
-        const d = await r.json();
-        const votes = (d.mp_votes || []).map(v => {
-          const voteLabel = v.voted_aye ? 'Aye' : v.voted_no ? 'No' : 'Abstain';
-          const cls = v.voted_aye ? 'mp-aye' : v.voted_no ? 'mp-no' : 'mp-abs';
-          const profileUrl = v.parliament_url || `https://members.parliament.uk/member/${v.member_id}`;
-          const votingUrl  = v.parliament_votes_url || `https://members.parliament.uk/member/${v.member_id}/voting`;
-          // Did this vote line up with the AI impact verdict? AYE helps when the
-          // division's impact is "helps"; NO helps when the impact is "hurts".
-          const sides = d.impact_sides || {};
-          let verdict = '';
-          const relevant = ['working_class_impact','business_impact','women_children_impact'].filter(k => sides[k]);
-          if (relevant.length && (v.voted_aye || v.voted_no)) {
-            const voted = v.voted_aye ? 'aye' : 'no';
-            const opposite = voted === 'aye' ? 'no' : 'aye';
-            // For each AI impact verdict on this division: did this vote side with
-            // the people (that impact's helping side) or against them?
-            const helpedCount = relevant.filter(k => sides[k] === voted).length;
-            const hurtCount   = relevant.filter(k => sides[k] === opposite).length;
-            if (helpedCount > hurtCount && helpedCount > 0) {
-              verdict = '<span class="verdict verdict-help" title="Voted to help people (per AI impact)">👍</span>';
-            } else if (hurtCount > helpedCount && hurtCount > 0) {
-              verdict = '<span class="verdict verdict-hurt" title="Voted to hurt people (per AI impact)">👎</span>';
-            } else if (helpedCount === hurtCount && helpedCount > 0) {
-              verdict = '<span class="verdict" title="Split verdict: helped on some impacts, hurt on others">⚖️</span>';
-            }
-          }
-          return `<span class="mp-tag ${cls}" title="${esc(v.constituency || '')}">
-            <a href="${profileUrl}" target="_blank" rel="noopener" title="MP profile">${esc(v.name)}</a>
-            ${voteLabel}
-            ${verdict}
-            <a href="${votingUrl}" target="_blank" rel="noopener" title="Full voting record" style="opacity:.7;font-size:.7rem">⧉</a>
-          </span>`;
-        }).join('');
-        mpList.innerHTML = votes || '<span style="color:var(--muted);font-size:.8rem">No tracked MP voted on this</span>';
-      } catch(e) { /* ignore */ }
+    try {
+      const r = await fetch('/api/divisions/' + id);
+      const d = await r.json();
+      body.innerHTML = renderBody(d);
+    } catch(e) {
+      body.innerHTML = '<p class="not-analysed">Could not load division detail.</p>';
     }
   }
 }
@@ -904,8 +979,10 @@ def list_divisions(
         ).fetchone()[0]
         rows = conn.execute(f"""
             SELECT d.division_id, d.date, d.title, d.aye_count, d.no_count,
-                   d.plain_explanation, d.working_class_impact, d.business_impact,
-                   d.women_children_impact, d.impact_summary, d.analyzed,
+                   d.plain_explanation, d.working_class_impact, d.working_class_reason,
+                   d.business_impact, d.business_reason,
+                   d.women_children_impact, d.women_children_reason,
+                   d.impact_summary, d.party_motivation, d.concrete_effect, d.analyzed,
                    b.bill_id, b.short_title AS bill_short_title, b.current_stage AS bill_stage
             FROM divisions d
             LEFT JOIN division_bills db ON db.division_id = d.division_id
@@ -996,6 +1073,14 @@ def get_division(division_id: int):
             k: ("aye" if v == "helps" else "no" if v == "hurts" else None)
             for k, v in impacts.items()
         }
+
+        # Financial interest flags (populated by interests.py)
+        div["interest_flags"] = [dict(f) for f in conn.execute("""
+            SELECT f.member_id, f.category, f.match_reason
+            FROM division_interest_flags f
+            WHERE f.division_id = ?
+        """, (division_id,)).fetchall()]
+
     return div
 
 

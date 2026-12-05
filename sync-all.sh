@@ -2,6 +2,8 @@
 # In-container daily sync: fetch votes -> LLM analysis -> bill links.
 # Called by cron inside the 'reform' container; logs to /data/sync.log.
 set -u
+PATH=/usr/local/bin:/usr/bin:/bin
+export PATH
 
 cd /app || exit 1
 echo "===== $(date '+%Y-%m-%d %H:%M:%S %Z') ====="

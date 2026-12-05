@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS divisions (
     women_children_reason  TEXT,
     public_impact          TEXT,
     impact_summary         TEXT,
+    party_motivation       TEXT,
+    concrete_effect        TEXT,
     analyzed               INTEGER DEFAULT 0,
     created_at           TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -68,16 +70,64 @@ CREATE TABLE IF NOT EXISTS division_bills (
     PRIMARY KEY (division_id, bill_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_votes_member   ON mp_votes(member_id);
-CREATE INDEX IF NOT EXISTS idx_votes_division ON mp_votes(division_id);
-CREATE INDEX IF NOT EXISTS idx_div_date       ON divisions(date);
-CREATE INDEX IF NOT EXISTS idx_div_analyzed   ON divisions(analyzed);
-CREATE INDEX IF NOT EXISTS idx_divbills_bill  ON division_bills(bill_id);
+CREATE TABLE IF NOT EXISTS mp_interests (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id   INTEGER NOT NULL REFERENCES mps(member_id),
+    category    TEXT NOT NULL,
+    description TEXT NOT NULL,
+    fetched_at  TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS division_interest_flags (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    division_id INTEGER NOT NULL REFERENCES divisions(division_id),
+    member_id   INTEGER NOT NULL REFERENCES mps(member_id),
+    category    TEXT,
+    match_reason TEXT,
+    flagged_at  TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(division_id, member_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_votes_member    ON mp_votes(member_id);
+CREATE INDEX IF NOT EXISTS idx_votes_division  ON mp_votes(division_id);
+CREATE INDEX IF NOT EXISTS idx_div_date        ON divisions(date);
+CREATE INDEX IF NOT EXISTS idx_div_analyzed    ON divisions(analyzed);
+CREATE INDEX IF NOT EXISTS idx_divbills_bill   ON division_bills(bill_id);
+CREATE INDEX IF NOT EXISTS idx_interests_mp    ON mp_interests(member_id);
+CREATE INDEX IF NOT EXISTS idx_flags_div       ON division_interest_flags(division_id);
 """
+
+# Columns/tables added after initial deploy — applied safely on every startup.
+_MIGRATIONS = [
+    "ALTER TABLE divisions ADD COLUMN party_motivation TEXT",
+    "ALTER TABLE divisions ADD COLUMN concrete_effect  TEXT",
+    """CREATE TABLE IF NOT EXISTS mp_interests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        member_id INTEGER NOT NULL REFERENCES mps(member_id),
+        category TEXT NOT NULL, description TEXT NOT NULL,
+        fetched_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )""",
+    """CREATE TABLE IF NOT EXISTS division_interest_flags (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        division_id INTEGER NOT NULL REFERENCES divisions(division_id),
+        member_id INTEGER NOT NULL REFERENCES mps(member_id),
+        category TEXT, match_reason TEXT,
+        flagged_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(division_id, member_id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_interests_mp ON mp_interests(member_id)",
+    "CREATE INDEX IF NOT EXISTS idx_flags_div    ON division_interest_flags(division_id)",
+]
+
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(SCHEMA)
+    for sql in _MIGRATIONS:
+        try:
+            conn.execute(sql)
+        except Exception:
+            pass  # column/table already exists
     conn.commit()
     conn.close()
     print(f"DB ready: {DB_PATH}")

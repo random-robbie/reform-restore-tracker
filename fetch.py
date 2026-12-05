@@ -13,7 +13,7 @@ import argparse
 
 from db import init_db, get_db
 from parliament import get_all_mps, get_member_votes
-from llm import analyse_division, patch_women_children
+from llm import analyse_division, patch_women_children, patch_new_fields
 
 
 def upsert_mp(conn, mp: dict):
@@ -183,6 +183,8 @@ def run_analysis():
                         women_children_reason = :women_children_reason,
                         public_impact        = :public_impact,
                         impact_summary       = :impact_summary,
+                        party_motivation     = :party_motivation,
+                        concrete_effect      = :concrete_effect,
                         analyzed             = 1
                     WHERE division_id = :did
                 """, {**result, "did": did})
@@ -232,17 +234,60 @@ def run_patch_women_children():
         time.sleep(0.5)
 
 
+def run_patch_new_fields():
+    """Back-fill party_motivation and concrete_effect on already-analysed divisions."""
+    print("\n=== Patching party_motivation + concrete_effect on analysed divisions ===")
+    with get_db() as conn:
+        rows = conn.execute("""
+            SELECT division_id, title, date, aye_count, no_count
+            FROM divisions
+            WHERE analyzed = 1
+              AND (party_motivation IS NULL OR party_motivation = ''
+                   OR concrete_effect IS NULL OR concrete_effect = '')
+            ORDER BY date DESC
+        """).fetchall()
+
+    total = len(rows)
+    print(f"  {total} divisions to patch")
+
+    for i, row in enumerate(rows, 1):
+        did   = row["division_id"]
+        title = row["title"]
+        print(f"  [{i}/{total}] {title[:70]} ...", end=" ", flush=True)
+        try:
+            result = patch_new_fields(
+                title=title,
+                date=row["date"] or "",
+                aye_count=row["aye_count"] or 0,
+                no_count=row["no_count"]  or 0,
+            )
+            with get_db() as conn:
+                conn.execute("""
+                    UPDATE divisions SET
+                        party_motivation = :party_motivation,
+                        concrete_effect  = :concrete_effect
+                    WHERE division_id = :did
+                """, {**result, "did": did})
+            print("done")
+        except Exception as exc:
+            print(f"ERROR: {exc}")
+        time.sleep(0.5)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--no-llm",  action="store_true", help="Skip LLM analysis")
-    parser.add_argument("--analyse", action="store_true", help="Only run LLM on unanalysed rows")
-    parser.add_argument("--patch",   action="store_true", help="Back-fill women/children impact on already-analysed rows")
+    parser.add_argument("--no-llm",       action="store_true", help="Skip LLM analysis")
+    parser.add_argument("--analyse",      action="store_true", help="Only run LLM on unanalysed rows")
+    parser.add_argument("--patch",        action="store_true", help="Back-fill women/children impact on already-analysed rows")
+    parser.add_argument("--patch-fields", action="store_true", help="Back-fill party_motivation + concrete_effect on already-analysed rows")
     args = parser.parse_args()
 
     init_db()
 
     if args.patch:
         run_patch_women_children()
+    elif args.patch_fields:
+        run_patch_new_fields()
     elif args.analyse:
         run_analysis()
     else:
