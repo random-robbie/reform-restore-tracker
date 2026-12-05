@@ -205,6 +205,11 @@ def index():
       <span class="card-title">Latest Divisions</span>
       <span class="card-desc">The most recent parliamentary divisions with full MP vote breakdowns and AI analysis.</span>
     </a>
+    <a class="card" href="/impact">
+      <span class="card-icon">📊</span>
+      <span class="card-title">Impact Overview</span>
+      <span class="card-desc">How do votes affect working class, business, and women &amp; children? Visual breakdown of helps vs hurts across all analysed divisions.</span>
+    </a>
   </div>
 </main>
 
@@ -999,6 +1004,222 @@ def list_divisions(
 
     return {"total": total, "skip": skip, "limit": limit,
             "divisions": [_enrich_division(d) for d in _rows(rows)]}
+
+
+@app.get("/impact", response_class=HTMLResponse, include_in_schema=False)
+def impact_overview_page():
+    return HTMLResponse("""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Impact Overview -- Reform UK &amp; Restore Britain</title>
+  <style>
+    :root { --bg:#0f1117; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    a { color: #60a5fa; text-decoration: none; } a:hover { text-decoration: underline; }
+    header { background: linear-gradient(135deg,#1e1b4b,#312e81); padding: 1.25rem 1.5rem;
+             border-bottom: 1px solid #4338ca; display:flex; align-items:center; gap:1rem; flex-wrap:wrap; }
+    header h1 { font-size:1.1rem; font-weight:700; color:#fff; flex:1; }
+    .nav-links { display:flex; gap:.6rem; flex-wrap:wrap; }
+    .nav-link { font-size:.8rem; color:#a5b4fc; padding:.25rem .6rem; border:1px solid #4338ca; border-radius:.3rem; }
+    main { max-width: 960px; margin: 0 auto; padding: 1.5rem 1.25rem; }
+    h2 { font-size:.95rem; font-weight:700; color:#c7d2fe; margin:1.5rem 0 .6rem;
+         border-bottom:1px solid var(--border); padding-bottom:.35rem; }
+    /* Group cards */
+    .groups { display:grid; grid-template-columns: repeat(auto-fit,minmax(280px,1fr)); gap:1rem; margin-bottom:.5rem; }
+    .group-card { background:var(--card); border:1px solid var(--border); border-radius:.6rem; padding:1.1rem 1.25rem; }
+    .group-title { font-size:1rem; font-weight:700; margin-bottom:.6rem; display:flex; align-items:center; gap:.4rem; }
+    /* Bar */
+    .impact-bar { display:flex; height:14px; border-radius:9999px; overflow:hidden; margin:.5rem 0 .3rem; gap:1px; }
+    .bar-helps  { background:#16a34a; }
+    .bar-hurts  { background:#dc2626; }
+    .bar-mixed  { background:#ca8a04; }
+    .bar-neutral { background:#334155; }
+    .bar-legend { display:flex; gap:.8rem; flex-wrap:wrap; font-size:.72rem; color:var(--muted); }
+    .leg-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:.2rem; }
+    /* Reform vote alignment */
+    .align-row { display:flex; align-items:center; gap:.6rem; margin:.3rem 0; font-size:.8rem; }
+    .align-lbl { width:7rem; color:var(--muted); flex-shrink:0; }
+    .align-bar-wrap { flex:1; background:#0f172a; border-radius:9999px; height:8px; }
+    .align-bar-fill { height:8px; border-radius:9999px; }
+    .fill-for    { background:#16a34a; }
+    .fill-against { background:#dc2626; }
+    .align-num { font-size:.72rem; width:3rem; text-align:right; flex-shrink:0; }
+    /* Recent harm/protect feeds */
+    .two-col { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+    @media(max-width:640px){ .two-col { grid-template-columns:1fr; } }
+    .feed-col h3 { font-size:.82rem; font-weight:700; margin-bottom:.5rem; }
+    .feed-col.harm h3  { color:#fca5a5; }
+    .feed-col.protect h3 { color:#86efac; }
+    .feed-item { padding:.55rem 0; border-bottom:1px solid var(--border); }
+    .feed-item:last-child { border-bottom:none; }
+    .feed-date { font-size:.7rem; color:var(--muted); }
+    .feed-title { font-size:.82rem; font-weight:600; margin:.1rem 0; line-height:1.3; }
+    .feed-reason { font-size:.75rem; color:var(--muted); line-height:1.5; }
+    /* Stats strip */
+    .strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:.6rem; margin-bottom:1.25rem; }
+    .strip-box { background:var(--card); border:1px solid var(--border); border-radius:.5rem;
+                 padding:.7rem .9rem; text-align:center; }
+    .strip-num { font-size:1.4rem; font-weight:800; }
+    .strip-lbl { font-size:.68rem; color:var(--muted); margin-top:.1rem; }
+    .c-green { color:#4ade80; } .c-red { color:#f87171; } .c-yellow { color:#fde68a; }
+    /* Tab switcher */
+    .tabs { display:flex; gap:.4rem; flex-wrap:wrap; margin-bottom:.8rem; }
+    .tab-btn { font-size:.78rem; padding:.25rem .7rem; border:1px solid var(--border);
+               border-radius:.3rem; cursor:pointer; background:none; color:var(--muted); }
+    .tab-btn.active { background:#312e81; border-color:#4338ca; color:#a5b4fc; }
+    .tab-panel { display:none; } .tab-panel.active { display:block; }
+    .loading { text-align:center; padding:3rem; color:var(--muted); }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Impact Overview</h1>
+  <nav class="nav-links">
+    <a class="nav-link" href="/">Home</a>
+    <a class="nav-link" href="/votes">Votes</a>
+    <a class="nav-link" href="/mps">MPs</a>
+    <a class="nav-link" href="/latest">Latest</a>
+  </nav>
+</header>
+<main>
+  <div id="root"><div class="loading">Loading impact data...</div></div>
+</main>
+<script>
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function pct(n, total) { return total ? Math.round(n/total*100) : 0; }
+
+function impactBar(bk) {
+  const tot = bk.reduce((a,b)=>a+b.count,0) || 1;
+  const m = {}; bk.forEach(b => m[b.impact]=b.count);
+  const helps=m.helps||0, hurts=m.hurts||0, mixed=m.mixed||0, neutral=m.neutral||0;
+  return `<div class="impact-bar">
+    <div class="bar-helps"  style="width:${pct(helps,tot)}%"  title="Helps: ${helps}"></div>
+    <div class="bar-hurts"  style="width:${pct(hurts,tot)}%"  title="Hurts: ${hurts}"></div>
+    <div class="bar-mixed"  style="width:${pct(mixed,tot)}%"  title="Mixed: ${mixed}"></div>
+    <div class="bar-neutral" style="width:${pct(neutral,tot)}%" title="Neutral: ${neutral}"></div>
+  </div>
+  <div class="bar-legend">
+    <span><span class="leg-dot" style="background:#16a34a"></span>Helps ${helps} (${pct(helps,tot)}%)</span>
+    <span><span class="leg-dot" style="background:#dc2626"></span>Hurts ${hurts} (${pct(hurts,tot)}%)</span>
+    <span><span class="leg-dot" style="background:#ca8a04"></span>Mixed ${mixed} (${pct(mixed,tot)}%)</span>
+    <span><span class="leg-dot" style="background:#334155"></span>Neutral ${neutral} (${pct(neutral,tot)}%)</span>
+  </div>`;
+}
+
+function feedItems(items, reasonKey) {
+  if (!items || !items.length) return '<p style="color:var(--muted);font-size:.8rem">None recorded</p>';
+  return items.map(d => `
+    <div class="feed-item">
+      <div class="feed-date">${d.date||''}</div>
+      <div class="feed-title"><a href="/votes" title="${esc(d.impact_summary)}">${esc(d.title)}</a></div>
+      <div class="feed-reason">${esc(d[reasonKey]||d.impact_summary||'')}</div>
+    </div>`).join('');
+}
+
+function groupCard(key, icon, label, data, reasonKey) {
+  const bk = data.breakdown || [];
+  const tot = bk.reduce((a,b)=>a+b.count,0)||1;
+  const m = {}; bk.forEach(b=>m[b.impact]=b.count);
+  const helps=m.helps||0, hurts=m.hurts||0;
+  const verdict = helps > hurts ? '<span class="c-green">More helps than hurts</span>'
+                : hurts > helps ? '<span class="c-red">More hurts than helps</span>'
+                : '<span class="c-yellow">Balanced</span>';
+  return `
+  <div class="group-card">
+    <div class="group-title">${icon} ${label}</div>
+    ${impactBar(bk)}
+    <div style="font-size:.78rem;margin-top:.4rem">${verdict} across ${tot} analysed divisions</div>
+  </div>`;
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/sentiment/overview');
+    if (!r.ok) throw new Error('API ' + r.status);
+    const d = await r.json();
+
+    const groups = [
+      { key:'working_class',    icon:'👷', label:'Working Class', rk:'working_class_reason' },
+      { key:'business',         icon:'🏢', label:'Business',      rk:'business_reason' },
+      { key:'women_children',   icon:'👨‍👩‍👧', label:'Women & Children', rk:'women_children_reason' },
+    ];
+
+    // Top strip totals
+    let totalHelps=0, totalHurts=0, totalMixed=0, totalNeutral=0, totalDivs=0;
+    groups.forEach(g => {
+      const bk = (d[g.key]||{}).breakdown||[];
+      bk.forEach(b => {
+        if(b.impact==='helps')   totalHelps   += b.count;
+        if(b.impact==='hurts')   totalHurts   += b.count;
+        if(b.impact==='mixed')   totalMixed   += b.count;
+        if(b.impact==='neutral') totalNeutral += b.count;
+        totalDivs = Math.max(totalDivs, bk.reduce((a,x)=>a+x.count,0));
+      });
+    });
+
+    // Build tab panels for each group
+    const tabBtns = groups.map((g,i) =>
+      `<button class="tab-btn${i===0?' active':''}" onclick="switchTab('${g.key}')">${g.icon} ${g.label}</button>`
+    ).join('');
+
+    const tabPanels = groups.map((g,i) => {
+      const gd = d[g.key] || {};
+      return `<div class="tab-panel${i===0?' active':''}" id="tab-${g.key}">
+        <div class="group-card" style="margin-bottom:1rem">
+          ${impactBar(gd.breakdown||[])}
+        </div>
+        <div class="two-col">
+          <div class="feed-col harm">
+            <h3>Recently hurt ${g.label.toLowerCase()}</h3>
+            ${feedItems(gd.recent_harmful, g.rk)}
+          </div>
+          <div class="feed-col protect">
+            <h3>Recently helped ${g.label.toLowerCase()}</h3>
+            ${feedItems(gd.recent_protective, g.rk)}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+
+    document.getElementById('root').innerHTML = `
+      <div class="strip">
+        <div class="strip-box"><div class="strip-num">${totalDivs}</div><div class="strip-lbl">Divisions analysed</div></div>
+        <div class="strip-box"><div class="strip-num c-green">${totalHelps}</div><div class="strip-lbl">Helps verdicts</div></div>
+        <div class="strip-box"><div class="strip-num c-red">${totalHurts}</div><div class="strip-lbl">Hurts verdicts</div></div>
+        <div class="strip-box"><div class="strip-num c-yellow">${totalMixed}</div><div class="strip-lbl">Mixed verdicts</div></div>
+        <div class="strip-box"><div class="strip-num">${totalNeutral}</div><div class="strip-lbl">Neutral verdicts</div></div>
+      </div>
+
+      <h2>At a glance — which way do votes cut?</h2>
+      <div class="groups">
+        ${groups.map(g => groupCard(g.key, g.icon, g.label, d[g.key]||{}, g.rk)).join('')}
+      </div>
+
+      <h2>Dive into a group</h2>
+      <div class="tabs">${tabBtns}</div>
+      ${tabPanels}
+    `;
+  } catch(e) {
+    document.getElementById('root').innerHTML =
+      '<div class="loading">Failed to load: ' + esc(e.message) + '</div>';
+  }
+}
+
+function switchTab(key) {
+  document.querySelectorAll('.tab-btn').forEach(b =>
+    b.classList.toggle('active', b.textContent.includes(key.replace('_',' '))));
+  document.querySelectorAll('.tab-panel').forEach(p =>
+    p.classList.toggle('active', p.id === 'tab-' + key));
+}
+
+load();
+</script>
+</body>
+</html>""")
 
 
 @app.get("/latest", response_class=HTMLResponse, include_in_schema=False)
