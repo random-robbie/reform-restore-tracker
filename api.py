@@ -2198,7 +2198,15 @@ def mp_profile_page(member_id: int):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{mp["name"]} -- Reform Tracker</title>
+  <title>{mp["name"]} -- Reform UK Voting Record</title>
+  <meta name="description" content="{mp['name']} ({mp['constituency'] or mp['party']}) voting record: {for_p} votes for people, {against_p} against. People score: {net_sign}{net}. See their declared financial interests and conflict flags.">
+  <meta property="og:title" content="{mp['name']} -- Reform UK Voting Record">
+  <meta property="og:description" content="{mp['name']} has voted against people's interests {against_p} times and for them {for_p} times. People score: {net_sign}{net}. Verdict: {verdict_lbl}.">
+  <meta property="og:url" content="https://reform.what-security.co.uk/mp/{mp['member_id']}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{mp['name']} -- Reform UK Voting Record">
+  <meta name="twitter:description" content="Verdict: {verdict_lbl}. {against_p} votes against people, {for_p} for them. People score {net_sign}{net}.">
+  <link rel="canonical" href="https://reform.what-security.co.uk/mp/{mp['member_id']}">
   <style>
     :root {{ --bg:#0f1117; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; }}
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
