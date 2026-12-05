@@ -1770,6 +1770,244 @@ def sentiment_overview():
 # MPs scoreboard (HTML frontend)
 # ---------------------------------------------------------------------------
 
+@app.get("/mp/{member_id}", response_class=HTMLResponse, include_in_schema=False)
+def mp_profile_page(member_id: int):
+    with get_db() as conn:
+        mp = conn.execute(
+            "SELECT member_id, name, party, constituency FROM mps WHERE member_id = ?",
+            (member_id,)
+        ).fetchone()
+        if not mp:
+            return HTMLResponse("<h1>MP not found</h1>", status_code=404)
+        interests = conn.execute(
+            "SELECT category, description FROM mp_interests WHERE member_id = ? ORDER BY category",
+            (member_id,)
+        ).fetchall()
+        conflict_divs = conn.execute("""
+            SELECT d.division_id, d.title, d.date, d.aye_count, d.no_count,
+                   d.working_class_impact, d.business_impact, d.women_children_impact,
+                   d.impact_summary, v.voted_aye, v.voted_no,
+                   f.category AS interest_cat, f.match_reason
+            FROM division_interest_flags f
+            JOIN divisions d ON d.division_id = f.division_id
+            LEFT JOIN mp_votes v ON v.division_id = d.division_id AND v.member_id = ?
+            WHERE f.member_id = ?
+            ORDER BY d.date DESC
+        """, (member_id, member_id)).fetchall()
+        # Recent votes with impact
+        votes = conn.execute("""
+            SELECT d.division_id, d.title, d.date, d.aye_count, d.no_count,
+                   d.working_class_impact, d.business_impact, d.women_children_impact,
+                   d.impact_summary, d.analyzed,
+                   v.voted_aye, v.voted_no,
+                   -- for people = voted the right direction
+                   CASE WHEN d.analyzed=1 AND (
+                        (v.voted_aye=1 AND (d.working_class_impact='helps' OR d.business_impact='helps' OR d.women_children_impact='helps')) OR
+                        (v.voted_no=1  AND (d.working_class_impact='hurts' OR d.business_impact='hurts' OR d.women_children_impact='hurts'))
+                   ) THEN 1 ELSE 0 END AS voted_for_people,
+                   CASE WHEN d.analyzed=1 AND (
+                        (v.voted_no=1  AND (d.working_class_impact='helps' OR d.business_impact='helps' OR d.women_children_impact='helps')) OR
+                        (v.voted_aye=1 AND (d.working_class_impact='hurts' OR d.business_impact='hurts' OR d.women_children_impact='hurts'))
+                   ) THEN 1 ELSE 0 END AS voted_against_people
+            FROM mp_votes v
+            JOIN divisions d ON d.division_id = v.division_id
+            WHERE v.member_id = ?
+            ORDER BY d.date DESC LIMIT 100
+        """, (member_id,)).fetchall()
+        stats = conn.execute("""
+            SELECT COUNT(*) total, SUM(voted_for_people) for_p, SUM(voted_against_people) against_p
+            FROM (
+              SELECT
+                CASE WHEN d.analyzed=1 AND (
+                     (v.voted_aye=1 AND (d.working_class_impact='helps' OR d.business_impact='helps' OR d.women_children_impact='helps')) OR
+                     (v.voted_no=1  AND (d.working_class_impact='hurts' OR d.business_impact='hurts' OR d.women_children_impact='hurts'))
+                ) THEN 1 ELSE 0 END AS voted_for_people,
+                CASE WHEN d.analyzed=1 AND (
+                     (v.voted_no=1  AND (d.working_class_impact='helps' OR d.business_impact='helps' OR d.women_children_impact='helps')) OR
+                     (v.voted_aye=1 AND (d.working_class_impact='hurts' OR d.business_impact='hurts' OR d.women_children_impact='hurts'))
+                ) THEN 1 ELSE 0 END AS voted_against_people
+              FROM mp_votes v JOIN divisions d ON d.division_id=v.division_id
+              WHERE v.member_id=?
+            )
+        """, (member_id,)).fetchone()
+
+    mp = dict(mp)
+    interests_by_cat: dict = {}
+    for i in interests:
+        interests_by_cat.setdefault(i["category"], []).append(i["description"])
+    conflicts = [dict(r) for r in conflict_divs]
+    votes_list = [dict(r) for r in votes]
+    total = stats["total"] or 1
+    for_p = stats["for_p"] or 0
+    against_p = stats["against_p"] or 0
+    net = for_p - against_p
+
+    # Build HTML sections separately to avoid nested f-strings (Python 3.11)
+    verdict_cls  = "verdict-for" if net > 0 else "verdict-against" if net < 0 else "verdict-mixed"
+    verdict_lbl  = "For People" if net > 0 else "Against People" if net < 0 else "Mixed"
+    net_cls      = "net-pos" if net >= 0 else "net-neg"
+    net_sign     = "+" if net > 0 else ""
+    score_cls    = "net-pos" if net >= 0 else "net-neg"
+
+    conflict_html = '<div class="no-data">No conflict flags found for this MP.</div>'
+    if conflicts:
+        parts = []
+        for c in conflicts:
+            vote_lbl = "Aye" if c["voted_aye"] else "No" if c["voted_no"] else "Absent"
+            against_flag = ""
+            if (c["voted_no"] and c["working_class_impact"] == "helps") or \
+               (c["voted_aye"] and c["working_class_impact"] == "hurts"):
+                against_flag = '<span style="color:#fde68a">Voted against people\'s interest</span>'
+            parts.append(
+                '<div class="conflict-box">'
+                '<div class="conflict-title">' + (c["title"] or "") + '</div>'
+                '<div class="conflict-meta">'
+                '<span>' + (c["date"] or "") + '</span>'
+                '<span>' + vote_lbl + '</span>'
+                '<span>WC: ' + (c["working_class_impact"] or "?") + ' | Biz: ' + (c["business_impact"] or "?") + '</span>'
+                + against_flag +
+                '</div>'
+                '<div class="conflict-interest">Declared interest: ' + (c["interest_cat"] or "") + ' -- ' + (c["match_reason"] or "") + '</div>'
+                '</div>'
+            )
+        conflict_html = "".join(parts)
+
+    vote_html = '<div class="no-data">No votes recorded.</div>'
+    if votes_list:
+        parts = []
+        for v in votes_list:
+            badge_cls = "aye" if v["voted_aye"] else "no" if v["voted_no"] else "abs"
+            badge_lbl = "AYE" if v["voted_aye"] else "NO" if v["voted_no"] else "ABS"
+            impact_pill = ""
+            if v.get("voted_for_people"):
+                impact_pill = '<span class="impact-pill ip-for">for people</span>'
+            elif v.get("voted_against_people"):
+                impact_pill = '<span class="impact-pill ip-against">against people</span>'
+            summary_line = ""
+            if v.get("impact_summary"):
+                s = (v["impact_summary"] or "")[:100]
+                summary_line = '<div style="font-size:.72rem;color:#94a3b8;margin-top:.15rem">' + s + '...</div>'
+            safe_title = (v["impact_summary"] or "").replace('"', "")
+            parts.append(
+                '<div class="vote-row">'
+                '<span class="vote-date">' + (v["date"] or "") + '</span>'
+                '<span class="vote-badge ' + badge_cls + '">' + badge_lbl + '</span>'
+                + impact_pill +
+                '<div class="vote-title">'
+                '<a href="/votes" title="' + safe_title + '">' + (v["title"] or "") + '</a>'
+                + summary_line +
+                '</div>'
+                '</div>'
+            )
+        vote_html = "".join(parts)
+
+    interest_html = '<div class="no-data">No interests on record.</div>'
+    total_interests = sum(len(v) for v in interests_by_cat.values())
+    if interests_by_cat:
+        parts = []
+        for cat, descs in interests_by_cat.items():
+            parts.append('<div class="interest-cat">' + cat + '</div>')
+            for d in descs:
+                parts.append('<div class="interest-item">' + d + '</div>')
+        interest_html = "".join(parts)
+
+    return HTMLResponse(f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{mp["name"]} -- Reform Tracker</title>
+  <style>
+    :root {{ --bg:#0f1117; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; }}
+    *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{ font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }}
+    a {{ color: #60a5fa; text-decoration: none; }} a:hover {{ text-decoration: underline; }}
+    header {{ background: linear-gradient(135deg, #1e1b4b, #312e81); padding: 1.25rem 1.5rem;
+              border-bottom: 1px solid #4338ca; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }}
+    header h1 {{ font-size: 1.1rem; font-weight: 700; color: #fff; flex: 1; }}
+    .nav-links {{ display: flex; gap: .6rem; flex-wrap: wrap; }}
+    .nav-link {{ font-size: .8rem; color: #a5b4fc; padding: .25rem .6rem; border: 1px solid #4338ca; border-radius: .3rem; }}
+    main {{ max-width: 900px; margin: 0 auto; padding: 1.5rem 1.25rem; }}
+    .mp-hero {{ background: var(--card); border: 1px solid var(--border); border-radius: .6rem;
+                padding: 1.3rem 1.5rem; margin-bottom: 1.25rem; display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start; }}
+    .mp-name {{ font-size: 1.5rem; font-weight: 800; }}
+    .mp-sub {{ color: var(--muted); font-size: .88rem; margin-top: .2rem; }}
+    .party-pill {{ display: inline-block; padding: .15rem .6rem; border-radius: 9999px; font-size: .72rem;
+                   font-weight: 700; background: #172554; color: #93c5fd; margin-top: .4rem; }}
+    .scorecard {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: .6rem; margin-bottom: 1.25rem; }}
+    .score-box {{ background: var(--card); border: 1px solid var(--border); border-radius: .5rem; padding: .8rem 1rem; text-align: center; }}
+    .score-num {{ font-size: 1.6rem; font-weight: 800; }}
+    .score-lbl {{ font-size: .72rem; color: var(--muted); margin-top: .15rem; }}
+    .for {{ color: #4ade80; }} .against {{ color: #f87171; }}
+    .net-pos {{ color: #4ade80; }} .net-neg {{ color: #f87171; }}
+    .verdict-pill {{ font-size: .9rem; font-weight: 700; padding: .2rem .7rem; border-radius: 9999px; }}
+    .verdict-for {{ background: #14532d; color: #86efac; }}
+    .verdict-against {{ background: #450a0a; color: #fca5a5; }}
+    .verdict-mixed {{ background: #451a03; color: #fde68a; }}
+    h2 {{ font-size: 1rem; font-weight: 700; margin: 1.25rem 0 .6rem; color: #c7d2fe; border-bottom: 1px solid var(--border); padding-bottom: .4rem; }}
+    .interest-cat {{ font-size: .78rem; font-weight: 700; color: #a5b4fc; margin: .6rem 0 .2rem; text-transform: uppercase; }}
+    .interest-item {{ font-size: .8rem; color: var(--muted); padding: .3rem .5rem; background: #0f172a;
+                      border-left: 2px solid #334155; margin-bottom: .3rem; white-space: pre-wrap; border-radius: 0 .2rem .2rem 0; }}
+    .conflict-box {{ background: var(--card); border: 1px solid #7c2d12; border-radius: .5rem; padding: .9rem 1rem; margin-bottom: .6rem; }}
+    .conflict-title {{ font-size: .9rem; font-weight: 600; margin-bottom: .3rem; }}
+    .conflict-meta {{ font-size: .75rem; color: var(--muted); display: flex; gap: .6rem; flex-wrap: wrap; }}
+    .conflict-interest {{ font-size: .75rem; color: #fca5a5; margin-top: .4rem; font-style: italic; }}
+    .vote-row {{ display: flex; align-items: flex-start; gap: .6rem; padding: .55rem 0; border-bottom: 1px solid #1e293b; }}
+    .vote-badge {{ flex-shrink: 0; font-size: .68rem; font-weight: 700; padding: .15rem .4rem; border-radius: .25rem; white-space: nowrap; }}
+    .aye {{ background: #14532d; color: #86efac; }}
+    .no  {{ background: #450a0a; color: #fca5a5; }}
+    .abs {{ background: #1e293b; color: var(--muted); }}
+    .impact-pill {{ flex-shrink: 0; font-size: .65rem; padding: .1rem .35rem; border-radius: 9999px; }}
+    .ip-for {{ background: #14532d; color: #86efac; }}
+    .ip-against {{ background: #450a0a; color: #fca5a5; }}
+    .vote-title {{ font-size: .83rem; color: var(--text); line-height: 1.4; }}
+    .vote-date {{ font-size: .72rem; color: var(--muted); flex-shrink: 0; min-width: 5rem; }}
+    .no-data {{ text-align: center; padding: 1.5rem; color: var(--muted); font-size: .88rem; }}
+    @media (max-width: 500px) {{ .mp-name {{ font-size: 1.2rem; }} }}
+  </style>
+</head>
+<body>
+<header>
+  <h1>MP Profile</h1>
+  <nav class="nav-links">
+    <a class="nav-link" href="/">Home</a>
+    <a class="nav-link" href="/mps">All MPs</a>
+    <a class="nav-link" href="/votes">Votes</a>
+  </nav>
+</header>
+<main>
+  <div class="mp-hero">
+    <div>
+      <div class="mp-name">{mp["name"]}</div>
+      <div class="mp-sub">{mp["constituency"] or ""}</div>
+      <span class="party-pill">{mp["party"] or "Unknown"}</span>
+    </div>
+    <div style="flex:1; text-align:right;">
+      <span class="verdict-pill {verdict_cls}">{verdict_lbl}</span>
+    </div>
+  </div>
+
+  <div class="scorecard">
+    <div class="score-box"><div class="score-num for">{for_p}</div><div class="score-lbl">Voted for people</div></div>
+    <div class="score-box"><div class="score-num against">{against_p}</div><div class="score-lbl">Voted against people</div></div>
+    <div class="score-box"><div class="score-num {score_cls}">{net_sign}{net}</div><div class="score-lbl">People score</div></div>
+    <div class="score-box"><div class="score-num">{len(conflicts)}</div><div class="score-lbl">Conflict flags</div></div>
+    <div class="score-box"><div class="score-num">{total}</div><div class="score-lbl">Divisions voted</div></div>
+  </div>
+
+  <h2>Potential Conflicts of Interest ({len(conflicts)})</h2>
+  {conflict_html}
+
+  <h2>Recent Votes (last 100)</h2>
+  {vote_html}
+
+  <h2>Declared Financial Interests ({len(interests_by_cat)} categories, {total_interests} entries)</h2>
+  {interest_html}
+</main>
+</body>
+</html>""")
+
+
 @app.get("/mps", response_class=HTMLResponse, include_in_schema=False)
 def mps_page():
     return HTMLResponse("""<!DOCTYPE html>
@@ -1889,7 +2127,7 @@ function render() {
     else if (net < 0) { verdict = '✗ Against People'; verdictCls = 'verdict-against'; }
     else { verdict = '~ Mixed'; verdictCls = 'verdict-mixed'; }
     return `<tr>
-      <td><a class="mp-name" href="https://members.parliament.uk/member/${m.member_id}/voting" target="_blank" rel="noopener">${m.name}</a><br><span class="pct">${m.constituency || ''}</span></td>
+      <td><a class="mp-name" href="/mp/${m.member_id}">${m.name}</a><br><span class="pct">${m.constituency || ''}</span></td>
       <td><span class="party-badge ${partyCls(m.party)}">${partyShort(m.party)}</span></td>
       <td><span class="verdict ${verdictCls}">${verdict}</span></td>
       <td class="num">${s.participation_pct ?? 0}%</td>

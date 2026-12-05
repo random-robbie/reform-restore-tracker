@@ -1,2 +1,5 @@
 # Nightly vote sync inside the reform container (07:00 Europe/London)
 0 7 * * * root /bin/sh /app/sync-all.sh >> /data/sync.log 2>&1
+
+# Weekly refresh of MP financial interests (Sunday 08:00)
+0 8 * * 0 root PATH=/usr/local/bin:/usr/bin:/bin && python3 /data/interests.py >> /data/interests.log 2>&1
