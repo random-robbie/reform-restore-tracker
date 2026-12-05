@@ -84,6 +84,37 @@ def _enrich_mp(m: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# SEO helpers
+# ---------------------------------------------------------------------------
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots():
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(
+        "User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://reform.what-security.co.uk/sitemap.xml\n"
+    )
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap():
+    from fastapi.responses import Response
+    with get_db() as conn:
+        mps = conn.execute("SELECT member_id FROM mps").fetchall()
+    mp_urls = "".join(
+        f"  <url><loc>https://reform.what-security.co.uk/mp/{r['member_id']}</loc><changefreq>weekly</changefreq></url>\n"
+        for r in mps
+    )
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://reform.what-security.co.uk/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://reform.what-security.co.uk/votes</loc><changefreq>daily</changefreq><priority>0.9</priority></url>
+  <url><loc>https://reform.what-security.co.uk/latest</loc><changefreq>daily</changefreq><priority>0.9</priority></url>
+  <url><loc>https://reform.what-security.co.uk/impact</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://reform.what-security.co.uk/mps</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+{mp_urls}</urlset>"""
+    return Response(xml, media_type="application/xml")
+
+
+# ---------------------------------------------------------------------------
 # Index page
 # ---------------------------------------------------------------------------
 
@@ -104,6 +135,16 @@ def index():
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reform UK &amp; Restore Britain — Voting Tracker</title>
+  <meta name="description" content="Track every vote by Reform UK and Restore Britain MPs. See when they vote against bills that help workers, families, and communities — backed by AI impact analysis.">
+  <meta name="keywords" content="Reform UK voting record, Nigel Farage votes, Reform MP tracker, parliament votes working class, Reform UK against people">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Reform UK &amp; Restore Britain — Voting Tracker">
+  <meta property="og:description" content="Track every vote by Reform UK and Restore Britain MPs. See when they vote against bills that help workers, families, and communities.">
+  <meta property="og:url" content="https://reform.what-security.co.uk/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Reform UK Voting Tracker">
+  <meta name="twitter:description" content="See when Reform UK MPs vote against bills that would help ordinary people. AI-powered impact analysis on every parliamentary division.">
+  <link rel="canonical" href="https://reform.what-security.co.uk/">
   <style>
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
     body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f1117; color: #e2e8f0; min-height: 100vh; }}
@@ -237,6 +278,12 @@ def votes_browser():
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reform UK — Votes Browser</title>
+  <meta name="description" content="Browse every parliamentary division voted on by Reform UK and Restore Britain MPs. Filter by impact on workers, families, and businesses. AI-analysed.">
+  <meta property="og:title" content="Reform UK Votes Browser">
+  <meta property="og:description" content="Browse every parliamentary division voted on by Reform UK and Restore Britain MPs. Filter by impact on workers, families, and businesses.">
+  <meta property="og:url" content="https://reform.what-security.co.uk/votes">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="https://reform.what-security.co.uk/votes">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -417,8 +464,10 @@ def votes_browser():
   <h1>⚖️ Reform UK &amp; Restore Britain — Votes Browser</h1>
   <nav>
     <a href="/">Home</a>
+    <a href="/latest">Latest</a>
+    <a href="/impact">Impact</a>
     <a href="/mps">MPs</a>
-    <a href="/docs">API Docs</a>
+    <a href="/docs">API</a>
   </nav>
 </header>
 
@@ -1014,6 +1063,12 @@ def impact_overview_page():
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Impact Overview -- Reform UK &amp; Restore Britain</title>
+  <meta name="description" content="Visual breakdown of how parliamentary votes affect working class people, businesses, women and children. See the balance of helps vs hurts across 2000+ divisions.">
+  <meta property="og:title" content="Reform UK Impact Overview">
+  <meta property="og:description" content="Visual breakdown of how parliamentary votes affect working class people, businesses, and women and children. Reform UK voting record.">
+  <meta property="og:url" content="https://reform.what-security.co.uk/impact">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="https://reform.what-security.co.uk/impact">
   <style>
     :root { --bg:#0f1117; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8; }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1230,6 +1285,12 @@ def latest_page():
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Latest Votes — Reform UK &amp; Restore Britain</title>
+  <meta name="description" content="The most recent parliamentary votes involving Reform UK and Restore Britain MPs, with AI analysis of how each vote affects ordinary people.">
+  <meta property="og:title" content="Latest Reform UK Votes">
+  <meta property="og:description" content="Most recent parliamentary divisions involving Reform UK and Restore Britain MPs, with AI impact analysis.">
+  <meta property="og:url" content="https://reform.what-security.co.uk/latest">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="https://reform.what-security.co.uk/latest">
   <style>
     :root { --bg:#0f1117; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8;
             --purple:#4f46e5; --green:#166534; --red:#450a0a; }
@@ -2237,6 +2298,12 @@ def mps_page():
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MPs — Voting Record</title>
+  <meta name="description" content="Scoreboard of Reform UK and Restore Britain MPs ranked by how often they vote for or against the interests of ordinary people, workers, and families.">
+  <meta property="og:title" content="Reform UK MPs — Voting Scoreboard">
+  <meta property="og:description" content="Which Reform UK MPs vote for people, and which vote against them? Ranked by people score.">
+  <meta property="og:url" content="https://reform.what-security.co.uk/mps">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="https://reform.what-security.co.uk/mps">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root { --bg:#0f1117; --surface:#161b27; --border:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#4f46e5; }
