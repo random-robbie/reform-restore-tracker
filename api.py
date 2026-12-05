@@ -1817,20 +1817,28 @@ def mps_page():
     .pct { color: var(--muted); font-size: .78rem; }
     .empty { text-align: center; padding: 3rem; color: var(--muted); }
     .loading { text-align: center; padding: 3rem; color: var(--muted); }
+    .verdict { display: inline-block; padding: .15rem .55rem; border-radius: 9999px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+    .verdict-for  { background: #14532d; color: #86efac; }
+    .verdict-against { background: #450a0a; color: #fca5a5; }
+    .verdict-mixed { background: #451a03; color: #fde68a; }
+    .info-box { background: #1e293b; border: 1px solid #334155; border-radius: .5rem;
+                padding: .9rem 1.1rem; margin-bottom: 1.1rem; font-size: .83rem; line-height: 1.7; color: #cbd5e1; }
+    .info-box strong { color: #e2e8f0; }
+    .info-box .ex { margin-top: .4rem; padding-left: .9rem; border-left: 3px solid #4f46e5; font-style: italic; color: #94a3b8; }
   </style>
 </head>
 <body>
 <header>
   <h1>🧑‍⚖️ MP Voting Scoreboard</h1>
-  <nav><a href="/">Votes</a><a href="/mps">MPs</a><a href="/docs">API Docs</a></nav>
+  <nav><a href="/">Home</a><a href="/votes">Votes</a><a href="/latest">Latest</a><a href="/docs">API</a></nav>
 </header>
 
 <div class="wrap">
-  <div class="legend">
-    <b>Opportunities</b> = every division tracked while the MP was in the database.
-    <b>Helped</b> = votes lining up with the AI impact verdict (Aye when the division Helps or No when it Hurts).
-    <b>Hurt</b> = votes against it (Aye when it Hurts or No when it Helps). Counts across working-class, business and women &amp; children verdicts.
-    Click a column to sort.
+  <div class="info-box">
+    <strong>How the score works:</strong> Every vote is checked against our AI impact analysis.
+    An MP scores a <span class="tag-help">✓ For People</span> point when they <b>vote Yes</b> on a bill that helps workers or families, or <b>vote No</b> on a bill that harms them.
+    They score an <span class="tag-hurt">✗ Against People</span> point when they <b>vote No</b> on something that would have helped people, or <b>vote Yes</b> on something that hurts them.
+    <div class="ex">Example: A bill to increase the minimum wage is rated "helps working class". An MP who votes <b>No</b> gets scored as <b>Against People</b> — they blocked something that would have helped workers.</div>
   </div>
   <div class="tbl-wrap">
     <div id="loading" class="loading">Loading MP stats…</div>
@@ -1838,13 +1846,12 @@ def mps_page():
       <thead><tr>
         <th data-k="name">MP</th>
         <th data-k="party">Party</th>
-        <th class="num" data-k="total_divisions">Opportunities</th>
-        <th class="num" data-k="voted_count">Voted</th>
-        <th class="num" data-k="participation_pct">Participation %</th>
-        <th class="num" data-k="help_votes" title="Voted with the 'helps' verdict">Helped ▲</th>
-        <th class="num" data-k="hurt_votes" title="Voted with the 'hurts' verdict">Hurt ▼</th>
-        <th data-k="help_pct">Help : Hurt</th>
-        <th class="bar-cell" data-k="sided_net">Net (help − hurt)</th>
+        <th data-k="sided_net">Verdict</th>
+        <th class="num" data-k="participation_pct">Turnout</th>
+        <th class="num" data-k="help_votes" title="Voted Yes on bills that help people, or No on bills that harm them">✓ For People</th>
+        <th class="num" data-k="hurt_votes" title="Voted No on bills that help people, or Yes on bills that harm them">✗ Against People</th>
+        <th class="bar-cell" data-k="sided_net">People Score</th>
+        <th class="num" data-k="total_divisions">Divisions</th>
         <th class="num" data-k="last_vote_date">Last vote</th>
       </tr></thead>
       <tbody id="tbody"></tbody>
@@ -1874,18 +1881,22 @@ function render() {
     const helpPct = total ? Math.round(helps / total * 100) : null;
     const barHtml = total
       ? `<div class="mini-bar"><div class="fill ${net >= 0 ? 'fill-help' : 'fill-hurt'}" style="${net >= 0 ? `left:0;width:${helpPct}%` : `right:0;width:${100 - helpPct}%`}"></div></div>`
-      : '<span class="pct">no analysed votes</span>';
+      : '<span class="pct">—</span>';
     const netLabel = total ? (net >= 0 ? `<span class="tag-help">+${net}</span>` : `<span class="tag-hurt">−${Math.abs(net)}</span>`) : '—';
+    let verdict, verdictCls;
+    if (!total) { verdict = 'No data'; verdictCls = ''; }
+    else if (net > 0) { verdict = '✓ For People'; verdictCls = 'verdict-for'; }
+    else if (net < 0) { verdict = '✗ Against People'; verdictCls = 'verdict-against'; }
+    else { verdict = '~ Mixed'; verdictCls = 'verdict-mixed'; }
     return `<tr>
       <td><a class="mp-name" href="https://members.parliament.uk/member/${m.member_id}/voting" target="_blank" rel="noopener">${m.name}</a><br><span class="pct">${m.constituency || ''}</span></td>
       <td><span class="party-badge ${partyCls(m.party)}">${partyShort(m.party)}</span></td>
-      <td class="num frac"><span class="den">${s.total_divisions || 0}</span></td>
-      <td class="num frac">${s.voted_count || 0} <span class="den">/ ${s.total_divisions || 0}</span></td>
+      <td><span class="verdict ${verdictCls}">${verdict}</span></td>
       <td class="num">${s.participation_pct ?? 0}%</td>
       <td class="num tag-help">${helps}</td>
       <td class="num tag-hurt">${hurts}</td>
-      <td>${total ? `<span class="tag-help">${helps}</span> : <span class="tag-hurt">${hurts}</span> <span class="pct">(${helpPct}% help)</span>` : '—'}</td>
       <td class="bar-cell">${netLabel} ${barHtml}</td>
+      <td class="num frac"><span class="pct">${s.voted_count || 0}/${s.total_divisions || 0}</span></td>
       <td class="frac">${fmtDate(s.last_vote_date)}</td>
     </tr>`;
   }).join('');
