@@ -5,8 +5,9 @@ Reform UK / Restore Britain voting record API.
 Start: uvicorn api:app --host 0.0.0.0 --port 8125 --reload
 """
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, Response
+from starlette.middleware.base import BaseHTTPMiddleware
 from db import get_db, init_db, DB_PATH
 from datetime import date as _date
 import os
@@ -16,6 +17,19 @@ app = FastAPI(
     description="Search and explore how Reform UK and Restore Britain MPs have voted, with plain-English AI analysis.",
     version="1.1.0",
 )
+
+
+class NoCacheHTMLMiddleware(BaseHTTPMiddleware):
+    """Tell Cloudflare and any proxy not to cache HTML pages."""
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        ct = response.headers.get("content-type", "")
+        if "text/html" in ct:
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
+app.add_middleware(NoCacheHTMLMiddleware)
 
 
 @app.on_event("startup")
