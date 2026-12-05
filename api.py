@@ -200,7 +200,7 @@ def index():
       <span class="card-title">Impact Overview</span>
       <span class="card-desc">AI-scored summary of how these MPs' votes affect working class, business, and families. Most helpful and most harmful votes.</span>
     </a>
-    <a class="card" href="/api/divisions/latest">
+    <a class="card" href="/latest">
       <span class="card-icon">🕐</span>
       <span class="card-title">Latest Divisions</span>
       <span class="card-desc">The most recent parliamentary divisions with full MP vote breakdowns and AI analysis.</span>
@@ -999,6 +999,193 @@ def list_divisions(
 
     return {"total": total, "skip": skip, "limit": limit,
             "divisions": [_enrich_division(d) for d in _rows(rows)]}
+
+
+@app.get("/latest", response_class=HTMLResponse, include_in_schema=False)
+def latest_page():
+    return HTMLResponse("""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Latest Votes — Reform UK &amp; Restore Britain</title>
+  <style>
+    :root { --bg:#0f1117; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8;
+            --purple:#4f46e5; --green:#166534; --red:#450a0a; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg);
+           color: var(--text); min-height: 100vh; }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    header { background: linear-gradient(135deg, #1e1b4b, #312e81); padding: 1.25rem 1.5rem;
+             border-bottom: 1px solid #4338ca; display: flex; align-items: center;
+             gap: 1rem; flex-wrap: wrap; }
+    header h1 { font-size: 1.1rem; font-weight: 700; color: #fff; flex: 1; }
+    .nav-links { display: flex; gap: .6rem; flex-wrap: wrap; }
+    .nav-link { font-size: .8rem; color: #a5b4fc; padding: .25rem .6rem;
+                border: 1px solid #4338ca; border-radius: .3rem; }
+    .nav-link:hover { background: #312e81; text-decoration: none; }
+
+    main { max-width: 820px; margin: 0 auto; padding: 1.5rem 1.25rem; }
+
+    .meta-bar { display: flex; align-items: center; justify-content: space-between;
+                margin-bottom: 1.25rem; flex-wrap: wrap; gap: .5rem; }
+    .meta-bar span { font-size: .8rem; color: var(--muted); }
+    .refresh-btn { font-size: .78rem; color: #60a5fa; cursor: pointer; background: none;
+                   border: 1px solid #334155; border-radius: .3rem; padding: .2rem .55rem; }
+    .refresh-btn:hover { background: var(--card); }
+
+    .feed { display: flex; flex-direction: column; gap: 1.25rem; }
+
+    .item { background: var(--card); border: 1px solid var(--border); border-radius: .6rem;
+            padding: 1.1rem 1.25rem; }
+    .item-head { display: flex; align-items: flex-start; gap: .6rem; flex-wrap: wrap;
+                 margin-bottom: .55rem; }
+    .date { font-size: .72rem; color: var(--muted); white-space: nowrap; padding-top: .1rem; }
+    .result { font-size: .68rem; font-weight: 700; padding: .15rem .45rem; border-radius: .25rem;
+              white-space: nowrap; }
+    .passed { background: #14532d; color: #86efac; }
+    .failed { background: #450a0a; color: #fca5a5; }
+    .item-title { font-size: 1rem; font-weight: 600; line-height: 1.3; flex: 1; min-width: 0; }
+    .bill-tag { font-size: .68rem; padding: .1rem .4rem; background: #1e1b4b; color: #a5b4fc;
+                border-radius: .25rem; white-space: nowrap; }
+
+    .chips { display: flex; gap: .3rem; flex-wrap: wrap; margin: .45rem 0; }
+    .ic { font-size: .68rem; font-weight: 600; padding: .1rem .4rem; border-radius: 9999px; }
+    .ic-helps  { background: #14532d; color: #86efac; }
+    .ic-hurts  { background: #450a0a; color: #fca5a5; }
+    .ic-mixed  { background: #451a03; color: #fde68a; }
+
+    .explanation { font-size: .88rem; color: var(--text); line-height: 1.6; margin: .5rem 0; }
+    .summary { font-size: .82rem; color: #a5b4fc; line-height: 1.5; font-style: italic;
+               margin: .4rem 0 .7rem; }
+    .summary::before { content: "💡 "; }
+
+    .votes-row { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .6rem; }
+    .mp-tag { font-size: .72rem; padding: .15rem .45rem; border-radius: .25rem;
+              display: inline-flex; align-items: center; gap: .2rem; }
+    .mp-aye { background: #14532d; color: #86efac; }
+    .mp-no  { background: #450a0a; color: #fca5a5; }
+    .mp-abs { background: #1e293b; color: var(--muted); }
+    .vote-tally { font-size: .75rem; color: var(--muted); margin-bottom: .3rem; }
+
+    .item-footer { margin-top: .7rem; padding-top: .6rem; border-top: 1px solid var(--border);
+                   display: flex; gap: .8rem; flex-wrap: wrap; }
+    .ext-link { font-size: .75rem; color: #60a5fa; }
+
+    .loading { text-align: center; padding: 3rem; color: var(--muted); }
+    .empty   { text-align: center; padding: 3rem; color: var(--muted); }
+
+    @media (max-width: 500px) {
+      .item { padding: .85rem 1rem; }
+      .item-title { font-size: .92rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🕐 Latest Parliamentary Votes</h1>
+  <nav class="nav-links">
+    <a class="nav-link" href="/">Home</a>
+    <a class="nav-link" href="/votes">All Votes</a>
+    <a class="nav-link" href="/mps">MPs</a>
+  </nav>
+</header>
+
+<main>
+  <div class="meta-bar">
+    <span id="meta-text">Loading…</span>
+    <button class="refresh-btn" onclick="load()">↻ Refresh</button>
+  </div>
+  <div class="feed" id="feed"><div class="loading">Loading latest divisions…</div></div>
+</main>
+
+<script>
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function chips(d) {
+  const domains = [
+    ['working_class_impact','👷','Working class'],
+    ['business_impact','🏢','Business'],
+    ['women_children_impact','👨‍👩‍👧','Women & children'],
+  ];
+  return domains
+    .filter(([k]) => d[k] && d[k] !== 'neutral')
+    .map(([k,icon,label]) =>
+      `<span class="ic ic-${d[k]}" title="${label}: ${d[k]}">${icon} ${d[k]}</span>`)
+    .join('');
+}
+
+async function load() {
+  document.getElementById('meta-text').textContent = 'Loading…';
+  try {
+    const r = await fetch('/api/divisions/latest?limit=30');
+    if (!r.ok) throw new Error('API error ' + r.status);
+    const divs = await r.json();
+    render(divs);
+    document.getElementById('meta-text').textContent =
+      `${divs.length} most recent divisions · updated ${new Date().toLocaleTimeString()}`;
+  } catch(e) {
+    document.getElementById('feed').innerHTML =
+      `<div class="empty">⚠️ Could not load data: ${esc(e.message)}</div>`;
+    document.getElementById('meta-text').textContent = 'Failed to load';
+  }
+}
+
+function render(divs) {
+  if (!divs.length) {
+    document.getElementById('feed').innerHTML = '<div class="empty">No divisions found.</div>';
+    return;
+  }
+  document.getElementById('feed').innerHTML = divs.map(d => {
+    const result = d.aye_count > d.no_count;
+    const billTag = d.bill_short_title
+      ? `<span class="bill-tag">📄 ${esc(d.bill_short_title)}</span>` : '';
+    const c = chips(d);
+    const divisionUrl = `https://votes.parliament.uk/Votes/Commons/Division/${d.division_id}`;
+    const billUrl = d.bill_url || (d.bill && d.bill.parliament_url) || '';
+
+    // MP vote tags
+    const votes = (d.mp_votes || []);
+    const ayeVotes = votes.filter(v => v.voted_aye);
+    const noVotes  = votes.filter(v => v.voted_no);
+    const tallyStr = `Reform/Restore: ${ayeVotes.length} Aye · ${noVotes.length} No`;
+    const mpTags = votes.map(v => {
+      const lbl = v.voted_aye ? 'Aye' : v.voted_no ? 'No' : 'Abstain';
+      const cls = v.voted_aye ? 'mp-aye' : v.voted_no ? 'mp-no' : 'mp-abs';
+      const url = v.parliament_url || `https://members.parliament.uk/member/${v.member_id}`;
+      return `<a class="mp-tag ${cls}" href="${url}" target="_blank" rel="noopener" title="${esc(v.constituency)}">${esc(v.name)} ${lbl}</a>`;
+    }).join('');
+
+    return `<div class="item">
+      <div class="item-head">
+        <span class="date">${d.date || ''}</span>
+        <span class="result ${result ? 'passed' : 'failed'}">${result ? 'PASSED' : 'FAILED'}</span>
+        ${billTag}
+      </div>
+      <div class="item-title">${esc(d.title)}</div>
+      ${c ? `<div class="chips">${c}</div>` : ''}
+      ${d.plain_explanation ? `<p class="explanation">${esc(d.plain_explanation)}</p>` : ''}
+      ${d.impact_summary ? `<p class="summary">${esc(d.impact_summary)}</p>` : ''}
+      ${votes.length ? `<div class="vote-tally">${tallyStr}</div><div class="votes-row">${mpTags}</div>` : ''}
+      <div class="item-footer">
+        <a class="ext-link" href="${divisionUrl}" target="_blank" rel="noopener">🗳️ Full vote record ↗</a>
+        ${billUrl ? `<a class="ext-link" href="${billUrl}" target="_blank" rel="noopener">📋 View bill ↗</a>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+load();
+// Auto-refresh every 10 minutes
+setInterval(load, 600000);
+</script>
+</body>
+</html>""")
 
 
 @app.get("/api/divisions/latest", summary="Most recent divisions with MP votes", tags=["Divisions"])
